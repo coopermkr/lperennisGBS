@@ -197,7 +197,7 @@ popNePlot <- suppMeta |>
          Population = fct_recode(Population, "NH3" = "AB","NY1" = "AL","NH1" = "CN","NH2-22" = "HK", 
                            "MA1" = "MO","NY2" = "SA"),
          Population = factor(Population, levels = c("MA1", "NH1", "NH2-22", "NH3", "NY1", "NY2"))) |>
-  ggplot(suppMeta, mapping = aes(x = Population, y = meanNe, color = Region)) +
+  ggplot(suppMeta, mapping = aes(x = Population, y = meanNe)) +
   geom_boxplot() + theme_light(base_size = 16) +
   scale_color_manual(values = palReg) +
   guides(color = "none") +
@@ -217,7 +217,15 @@ ggplot(suppMeta, mapping = aes(x = size, y = meanNe)) +
   labs(x = "Seed Donor Population Size", y = "Mean Effective Population Size (Ne)",
        subtitle = "Source Size Effect on Founded Population Simulations", tag = "(B)") +
   scale_x_discrete(guide = guide_axis(n.dodge = 2))
-  
+
+library(cowplot)
+
+fig5 <- plot_grid(popNePlot, meanNePlot, nrow = 2)
+
+ggsave(filename = "CSP/revision/figure5.jpg", plot = fig5, 
+       width = 8, height = 8.5, units = "in", dpi = 500)
+
+
 jpeg(filename= "6.vortexAnalysis/MeanNe.jpg", width = 8, height = 10, units = "in", res = 100)
 grid.arrange(popNePlot, meanNePlot, ncol = 1)
 dev.off()

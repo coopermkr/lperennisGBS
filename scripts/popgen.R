@@ -140,7 +140,7 @@ vegan::mantel(as.dist(fstDist), as.dist(geoDist), method = "pearson", na.rm = TR
 
 #### Inbreeding
 # Calculate population-level Fis CIs by bootstrapping
-inbredHier <- boot.ppfis(lpHier, nboot = 500)
+inbredHier <- boot.ppfis(lpHier, nboot = 500, quant = 0.025)
 
 Region = c("Vermont", "New Hampshire", "New Hampshire", "New York",
            "Vermont", "New Hampshire",
@@ -205,3 +205,32 @@ check_heteroscedasticity(fisMod)
 
 tidy(fisMod) 
 # 0.0280 increase in Fis per 1000 acres p = 0.416
+
+### AMOVA
+# Load VCF
+nevcf <- read.vcfR("2.stacks/refiltered.allpops.vcf")
+
+neList <- read.delim(file = "2.stacks/nemap.txt", header = FALSE) |>
+  rename(id = V1,
+         pop = V2)
+
+# Subset VCF to only Northeast samples and remove invariants
+nevcf <- nevcf[,c("FORMAT",neList$id)]
+
+nevcf <- nevcf |> SNPfiltR::min_mac(min.mac = 1) # This is the correct number of SNPs and samples
+
+# Convert to genind
+neind <- vcfR2genind(nevcf, pop = neList$pop, return.alleles = TRUE)
+
+
+# AMOVA using population as strata
+strata(neind) <- data.frame(pop(neind))
+nameStrata(neind) <- ~pop
+
+neamova <- poppr.amova(neind, hier = ~pop, within = FALSE, cutoff = 0.05, missing = "mean", nperm = 20000)
+
+# 22.9% between populations; 77.1% within populations
+# Some population structure, but most diversity is maintained within populations
+# Supports isolation by distance and PCA results
+
+

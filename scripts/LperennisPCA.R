@@ -30,15 +30,30 @@ lpInd <- lpInd[indNames(lpInd) != c("../1.align/sorted.trim.PM-10", "../1.align/
 # Mean missing data
 x.lp <- tab(lpInd, freq = TRUE, NA.method = "mean")
 
+# Filter out invariants
+x.lp <- x.lp |>
+  t() |> as.data.frame() |>
+  # Invariant sites have alleles that are either all 1 or all 0, summing to 83 or 0
+  mutate(totalAlleles = rowSums(across())) |>
+  filter(totalAlleles != 0) |> filter(totalAlleles != 83) |>
+  # Drop the filtering row
+  select(!totalAlleles) |>
+  t() |> as.matrix()
+# Total SNPs: 40,104
+
 # Calculate PCA
 pca.lp <- dudi.pca(x.lp, center = TRUE, scale = FALSE, scannf = FALSE, nf = 125)
+?dudi.pca()
+pca.lp$eig
+# 135 eigenvalues greater than 1
 
 # Save eigens
 eigCoords <- pca.lp$li |>
   cbind(popList) |>
   mutate(region = pop)
+# 40,118 SNPs
 
-write.csv(eigCoords, file = "3.pca/lpEigens.csv")
+#write.csv(eigCoords, file = "3.pca/lpEigens.csv")
 
 
 #### Graph PCA
@@ -53,6 +68,8 @@ write.csv(eigCoords, file = "3.pca/lpEigens.csv")
 eigCoords <- read.csv(file = "3.pca/lpEigens.csv")
 
 eig.perc <- 100*pca.lp$eig/sum(pca.lp$eig)
+
+pca.lp$eig[pca.lp$eig>1]
 
 # Plot
 palPop <- c("#DC136C","#FFD166", "#F78764", "#63A46C", "#700548",
@@ -98,8 +115,8 @@ lpRegs <- ggplot(data = eigCoords, mapping = aes(x = Axis1, y = Axis2, color = r
   geom_point(size = 3) +
   scale_color_manual(values = palFl) +
   labs(subtitle = "PCA of 40,118 SNPs",
-       x = "Principal Component 1 (50.6%)",
-       y = "Principal Component 2 (3.14%)",
+       x = "Principal Component 1 (42.0%)",
+       y = "Principal Component 2 (2.48%)",
        tag = "(A)") +
   guides(size = "none", color = guide_legend(title = "Region")) +
   theme_light(base_size = 16) +
@@ -116,7 +133,7 @@ lpvcf <- read.vcfR("2.stacks/allPopsFiltered.vcf")
 # Convert VCF to a genInd object and provide population assignments
 lpInd <- vcfR2genind(lpvcf, pop = popList$pop)
 
-lpInd$pop # We want to keep 1:33, 52:104, 116:136
+lpInd$pop # We want to keep 1:35, 54:113, 125:142
 
 nofl <- lpInd[c(1:35, 54:113, 125:142),]
 
@@ -176,25 +193,39 @@ dev.off()
 #write.csv(noflEigs, file = "3.pca/noflEigs.csv")
 
 #### Just Northeast SNPs ####
-nevcf <- read.vcfR("2.stacks/neFiltered.vcf")
+nevcf <- read.vcfR("2.stacks/refiltered.allpops.vcf")
 
-# Prepare population info
 neList <- read.delim(file = "2.stacks/nemap.txt", header = FALSE) |>
   rename(id = V1,
          pop = V2)
 
-# Convert VCF to a genInd object and provide population assignments
-neInd <- vcfR2genind(nevcf, pop = neList$pop)
+# Subset VCF to only Northeast samples and remove invariants
+nevcf <- nevcf[,c("FORMAT",neList$id)]
 
-neInd <- lpInd[row.names(lpInd@tab) %in% neList$id]
+nevcf <- nevcf |> SNPfiltR::min_mac(min.mac = 1) # This is the correct number of SNPs and samples
 
-# Mean missing data
-x.ne <- tab(neInd, freq = TRUE, NA.method = "mean")
+# Convert to genind
+neind <- vcfR2genind(nevcf, pop = neList$pop, return.alleles = TRUE)
+
+# Mean missing data and filter out invariants
+x.ne <- tab(neind, freq = TRUE, NA.method = "mean") #|>
+#   t() |> as.data.frame() |>
+#   # Invariant sites have alleles that are either all 1 or all 0, summing to 83 or 0
+#   mutate(totalAlleles = rowSums(across())) |>
+#   filter(totalAlleles != 0) |> filter(totalAlleles != 83) |>
+#   # Drop the filtering row
+#   select(!totalAlleles) |>
+#   t() |> as.matrix()
+# Total SNPs: 12,433
+
 
 # Calculate PCA
-pca.ne <- dudi.pca(x.ne, center = TRUE, scale = FALSE, scannf = FALSE, nf = 83)
+pca.ne <- dudi.pca(x.ne, center = TRUE, scale = FALSE, scannf = FALSE, nf = 15)
 
-eig.perc <- 100*pca.ne$eig/sum(pca.ne$eig)
+eig.perc <- 100*(pca.ne$eig/sum(pca.ne$eig))
+pca.ne$eig[pca.ne$eig>1]
+# 79 eigenvalues > 1
+
 
 # Save eigens
 neEigs <- data.frame(coords = pca.ne$li,
@@ -225,39 +256,159 @@ neEigs$year <- gsub("SA", "2022", x = neEigs$year)
 neEigs$year <- gsub("AL", "2022", x = neEigs$year)
 neEigs$year <- gsub("MO", "2022", x = neEigs$year)
 
+#write_csv(neEigs, "3.pca.neEigs.csv")
 neEigs <- read_csv("3.pca/neEigs.csv")
 
 palReg <- c("#E2A3C7", "#778da9", "#EC7D10", "#63A46C")
 
 # Plot PCA
-nePCA <- ggplot(data = neEigs, mapping = aes(x = coords.Axis1, y = coords.Axis2, 
-                                             color = Region, shape = year)) +
+nePCA12 <- ggplot(data = neEigs, mapping = aes(x = coords.Axis1, y = coords.Axis2, 
+                                             color = Region, shape = as.factor(year))) +
   geom_point(size = 3) +
-  scale_shape_manual(values = c(16, 17)) +
+  scale_shape_manual(values = c(16, 1)) +
   scale_color_manual(values = palReg) +
-  labs(subtitle = "PCA of 10,945 SNPs",
+  labs(subtitle = "PCA of 12,433 SNPs",
        x = "Principal Component 1 (10.6%)",
        y = "Principal Component 2 (6.51%)",
-       tag = "(B)") +
-  guides(shape = "none", color = guide_legend(title = "Region"), tab = "(B)") +
+       tag = "(A)") +
+  guides(shape = "none", color = guide_legend(title = "Region")) +
   theme_light(base_size = 12) +
   stat_ellipse(type = "norm", linetype = 2) +
-  theme(legend.position=c(.875,.875))
+  theme(legend.position=c(.91,.755))
 
-png(filename= "3.pca/nePCA.png", width = 315, height = 380)
-nePCA
-dev.off()
+#png(filename= "3.pca/nePCA.png", width = 315, height = 380)
+#nePCA
+#dev.off()
 
-#write.csv(neEigs, file = "3.pca/neEigs.csv")
+nePCA34 <- ggplot(data = neEigs, mapping = aes(x = coords.Axis3, y = coords.Axis4, 
+                                               color = Region, shape = as.factor(year))) +
+  geom_point(size = 3) +
+  scale_shape_manual(values = c(16, 1)) +
+  scale_color_manual(values = palReg) +
+  labs(subtitle = "PCA of 12,433 SNPs",
+       x = "Principal Component 3 (4.26%)",
+       y = "Principal Component 4 (2.66%)",
+       tag = "(B)") +
+  guides(shape = "none", color = guide_legend(title = "Region")) +
+  theme_light(base_size = 12) +
+  stat_ellipse(type = "norm", linetype = 2) +
+  theme(legend.position=c(.91,.755))
 
 #### Combined Figure ####
 library(gridExtra)
 library(grid)
 
-jpeg(filename= "3.pca/pcaFig.jpg", width = 11, height = 6.75, units = "in", res = 100)
-grid.arrange(lpRegs, nePCA, ncol = 2)
+
+
+jpeg(filename= "3.pca/pcaFig.jpg", width = 10, height = 4, units = "in", res = 500)
+grid.arrange(nePCA12, nePCA34, ncol = 2)
 dev.off()
 
+#write.csv(neEigs, file = "3.pca/neEigs.csv")
+
+
+### DAPC
+library(poppr)
+# Load VCF
+nevcf <- read.vcfR("2.stacks/refiltered.allpops.vcf")
+
+neList <- read.delim(file = "2.stacks/nemap.txt", header = FALSE) |>
+  rename(id = V1,
+         pop = V2)
+
+# Subset VCF to only Northeast samples and remove invariants
+nevcf <- nevcf[,c("FORMAT",neList$id)]
+
+nevcf <- nevcf |> SNPfiltR::min_mac(min.mac = 1) # This is the correct number of SNPs and samples
+
+# Convert to genind
+neind <- vcfR2genind(nevcf, pop = neList$pop, return.alleles = TRUE)
+
+# Cross-validation on number of PCs
+neindx <- xvalDapc(tab(neind, NA.method = "mean"), pop(neind))
+# Initial peak between 10 and 20 PCs
+
+neindx <- xvalDapc(tab(neind, NA.method = "mean"), pop(neind),
+                   n.pca = 10:20, n.rep = 1000, parallel = "multicore", ncpus = 4L)
+neindx[-1]
+# 15 achieves lowest MSE and highest prediction
+# Successful assignment: 0.8938750
+# RMSE: 0.1229451
+
+neindx <- xvalDapc(tab(neind, NA.method = "mean"), pop(neind),
+                   n.pca = 15, n.rep = 5000, parallel = "multicore", ncpus = 4L)
+
+saveRDS(neindx, file = "neindx.R")
+neindx <- readRDS(file = "neindx.R")
+
+# Plot DAPC as scatterplot
+scatter(neindx$DAPC, cex = 2, legend = TRUE,
+        clabel = FALSE, posi.leg = "bottomleft", scree.pca = TRUE,
+        posi.pca = "topleft", cleg = 0.75, xax = 1, yax = 2, inset.solid = 1)
+
+# Plot one function at a time as a density plot
+scatter(neindx$DAPC, 2, 2, bg="white",
+        scree.da=FALSE, legend=TRUE, solid=.4)
+
+# Plot membership
+summary(neindx$DAPC)
+# N clusters
+
+compoplot(neindx$DAPC, posi="bottomright", txt.leg=paste("Cluster", 1:8), 
+                       lab="", ncol=1, xlab="Sites", col=funky(8))
+
+# Pull out posterior assignments to customize compoplot
+# Helpful tutorial: https://luisdva.github.io/rstats/dapc-plot/
+post <- as.data.frame(round(neindx$DAPC$posterior, 4))
+
+#write_csv(post, file = "3.pca/dapcPosteriors.csv")
+
+# Add back ID and site information
+postID <- post |>
+  mutate(id = rownames(post)) |>
+  merge(neList)
+
+#write_csv(postID, "3.pca/dapcPosteriors.csv")
+postID <- read_csv("3.pca/dapcPosteriors.csv")
+
+
+# Pivot long
+postLong <- postID |>
+  pivot_longer(cols = -c(id, pop), names_to = "cluster", values_to = "prob")
+
+# Manually relevel sites based on initial compoplot
+postLong$siteFact <- fct_relevel(as.factor(postLong$pop), "NH1", "NH2-22", "NH3", "MA1", "NY1", "NY2", "VT1-22", "VT1-92")
+postLong$clustFact <- fct_relevel(as.factor(postLong$cluster), "NH1", "NH2-22", "NH3", "MA1", "NY1", "NY2", "VT1-22", "VT1-92")
+
+
+# Set custom facet strips
+library(ggh4x)
+
+pal <- c("#332288", "#117733", "#44AA99", "#88CCEE", "#DDCC77", "#CC6677", "#AA4499", "#882255")
+
+compo <- ggplot(postLong, mapping = aes(x = factor(id), y = prob, fill = clustFact)) +
+  geom_col(color = "black", linewidth = 0.5) +
+  facet_nested(~ siteFact, switch = "x", nest_line = element_line(linewidth = 0.01, lineend = "round"),
+               scales = "free", space = "free") +
+  theme_minimal(base_size = 12) +
+  theme(axis.text.x=element_blank(),
+        legend.position = "none",
+        strip.text.x = element_text(size = 8),
+        panel.spacing.x = unit(.2, "lines")) +
+  labs(x = "Individuals grouped by Site", y = "Membership Probability", tag = "(C)") +
+  scale_y_continuous(expand = c(0,0)) +
+  scale_x_discrete(expand = expansion(add = 0.5)) +
+  scale_fill_discrete(palette = pal)
+
+ggsave(filename = "3.pca/compo.jpg", plot = compo, 
+       width = 10, height = 2.5, units = "in", dpi = 400)
+
+library(cowplot)
+library(gridExtra)
+fig4 <- plot_grid(plot_grid(nePCA12, nePCA34, nrow = 1), compo, nrow = 2, rel_heights = c(3/5, 2/5))
+
+ggsave(filename = "CSP/revision/figure4.jpg", plot = fig4, 
+       width = 10, height = 6.5, units = "in", dpi = 500)
 
 #### Previous Code ####
 
